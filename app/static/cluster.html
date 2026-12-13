@@ -22,7 +22,7 @@
     <section class="cluster-page-heading">
       <div>
         <h1>Состояние кластера</h1>
-        <p>Пространства имён, Deployments и Pods из текущего Kubernetes-контекста.</p>
+        <p>Схема namespace → Deployment → Pod из текущего Kubernetes-контекста.</p>
       </div>
       <div class="cluster-refresh-area">
         <span id="cluster-updated">Загружаю состояние…</span>
@@ -30,6 +30,14 @@
       </div>
     </section>
     <div id="cluster-summary" class="cluster-summary" aria-live="polite"></div>
+    <label class="cluster-search">
+      <span class="visually-hidden">Поиск по namespace, Deployment или Pod</span>
+      <input id="cluster-search" type="search" autocomplete="off" placeholder="Поиск по namespace, Deployment или Pod">
+    </label>
+    <div class="cluster-controls" role="group" aria-label="Фильтр пространств имён">
+      <button id="show-all" class="filter-button active" type="button" aria-pressed="true">Все</button>
+      <button id="show-problems" class="filter-button" type="button" aria-pressed="false">Только проблемы</button>
+    </div>
     <div id="cluster-content" class="cluster-content"><p class="cluster-message">Подключаюсь к Kubernetes…</p></div>
   </main>
   <script src="/static/cluster.js"></script>
