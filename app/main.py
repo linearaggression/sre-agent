@@ -29,6 +29,11 @@ async def index():
     return FileResponse("app/static/index.html")
 
 
+@app.get("/cluster")
+async def cluster_page():
+    return FileResponse("app/static/cluster.html")
+
+
 @app.get("/api/health")
 async def health():
     observability = ObservabilityTools()
@@ -42,6 +47,14 @@ async def health():
         "kubernetes_mode": os.getenv("KUBERNETES_MODE", "kubeconfig"),
         "available_sources": {"kubernetes": True, **observability.configured},
     }
+
+
+@app.get("/api/cluster")
+def cluster_overview():
+    try:
+        return KubernetesTools().cluster_overview()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось загрузить состояние кластера: {exc}") from exc
 
 
 @app.post("/api/investigate")

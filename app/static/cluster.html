@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Состояние кластера · Kubernetes SRE Agent</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="chat-shell cluster-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Kubernetes SRE Agent">
+        <span class="brand-mark" aria-hidden="true">⌘</span>
+        <span><strong>SRE Agent</strong><small>Состояние кластера</small></span>
+      </a>
+      <nav class="page-nav" aria-label="Разделы">
+        <a class="nav-link" href="/">Расследование</a>
+        <a class="nav-link active" href="/cluster" aria-current="page">Кластер</a>
+      </nav>
+    </header>
+
+    <section class="cluster-page-heading">
+      <div>
+        <h1>Состояние кластера</h1>
+        <p>Пространства имён, Deployments и Pods из текущего Kubernetes-контекста.</p>
+      </div>
+      <div class="cluster-refresh-area">
+        <span id="cluster-updated">Загружаю состояние…</span>
+        <button id="refresh-cluster" type="button">Обновить</button>
+      </div>
+    </section>
+    <div id="cluster-summary" class="cluster-summary" aria-live="polite"></div>
+    <div id="cluster-content" class="cluster-content"><p class="cluster-message">Подключаюсь к Kubernetes…</p></div>
+  </main>
+  <script src="/static/cluster.js"></script>
+</body>
+</html>

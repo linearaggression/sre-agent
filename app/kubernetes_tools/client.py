@@ -137,6 +137,34 @@ class KubernetesTools:
             "unavailableReplicas": item.status.unavailable_replicas or 0,
         } for item in result.items]}
 
+    def cluster_overview(self) -> dict[str, Any]:
+        core, apps = self._clients()
+        namespaces = core.list_namespace(_request_timeout=10).items
+        pods = core.list_pod_for_all_namespaces(_request_timeout=10).items
+        deployments = apps.list_deployment_for_all_namespaces(_request_timeout=10).items
+        return {
+            "namespaces": [{"name": item.metadata.name, "status": item.status.phase} for item in namespaces],
+            "pods": [{
+                "namespace": item.metadata.namespace,
+                "name": item.metadata.name,
+                "phase": item.status.phase,
+                **_readiness(item.status),
+                "labels": item.metadata.labels or {},
+                "containerStatuses": [_container_status(status) for status in (item.status.container_statuses or [])],
+                "initContainerStatuses": [_container_status(status) for status in (item.status.init_container_statuses or [])],
+            } for item in pods],
+            "deployments": [{
+                "namespace": item.metadata.namespace,
+                "name": item.metadata.name,
+                "replicas": item.spec.replicas or 0,
+                "readyReplicas": item.status.ready_replicas or 0,
+                "availableReplicas": item.status.available_replicas or 0,
+                "updatedReplicas": item.status.updated_replicas or 0,
+                "unavailableReplicas": item.status.unavailable_replicas or 0,
+                "selector": item.spec.selector.match_labels or {},
+            } for item in deployments],
+        }
+
     def get_pod_logs(self, namespace: str, name: str, container: str, previous: bool = False) -> dict[str, Any]:
         core, _ = self._clients()
         logs = core.read_namespaced_pod_log(
