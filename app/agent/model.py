@@ -62,7 +62,7 @@ def _abnormal_pods(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
             and (status.get("lastTermination") or {}).get("exitCode", 0) != 0
             for status in statuses
         )
-        if pod.get("phase") in {"Pending", "Failed", "Unknown"} or repeated_failure or any(
+        if pod.get("ready") is False or pod.get("phase") in {"Pending", "Failed", "Unknown"} or repeated_failure or any(
             reason in {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError"}
             for reason in reasons
         ):
@@ -83,19 +83,20 @@ def _is_crashloop(pod: dict[str, Any]) -> bool:
 
 
 def _relevant_pods(problem: str, observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    pods = _abnormal_pods(observations)
+    all_pods = _items(observations, "list_pods")
     prompt = problem.casefold()
     mentioned_names = [
         token for token in re.findall(r"[a-z0-9][a-z0-9.-]*", prompt)
         if "-" in token or any(char.isdigit() for char in token)
     ]
     named = [
-        pod for pod in pods
+        pod for pod in all_pods
         if pod["name"].casefold() in prompt
         or any(pod["name"].casefold().startswith(token + "-") for token in mentioned_names)
     ]
     if named:
         return named
+    pods = _abnormal_pods(observations)
     if any(token in prompt for token in ("crashloop", "crash loop")):
         return [pod for pod in pods if _is_crashloop(pod)]
     if any(token in prompt for token in ("imagepull", "image pull", "pull image")):
@@ -210,6 +211,22 @@ class MockInvestigationModel:
         evidence: list[str] = []
         hypotheses: list[str] = []
         recommendations: list[str] = []
+        prompt = problem.casefold()
+        deployments = [
+            deployment
+            for deployment in _items(observations, "list_deployments")
+            if str(deployment.get("name", "")).casefold() in prompt
+        ]
+        for deployment in deployments:
+            resources.append(f"Deployment {deployment['namespace']}/{deployment['name']}")
+            evidence.append(
+                f"Deployment {deployment['namespace']}/{deployment['name']}: "
+                f"desired replicas={deployment.get('replicas', 0)}, "
+                f"ready replicas={deployment.get('readyReplicas', 0)}, "
+                f"available replicas={deployment.get('availableReplicas', 0)}, "
+                f"updated replicas={deployment.get('updatedReplicas', 0)}, "
+                f"unavailable replicas={deployment.get('unavailableReplicas', 0)}."
+            )
 
         for pod in pods:
             statuses = pod.get("containerStatuses", []) + pod.get("initContainerStatuses", [])
@@ -269,9 +286,37 @@ class MockInvestigationModel:
                 else:
                     hypotheses.append("Kubernetes не смог скачать указанный образ; собранные события не позволяют точно различить неверный образ, недоступный registry и ошибку аутентификации.")
                     recommendations.append("Проверьте имя и тег образа, доступность registry и наличие корректного imagePullSecret.")
+            elif pod.get("ready") is False:
+                condition = pod.get("readinessCondition") or {}
+                pod_events = [
+                    event for event in events
+                    if event.get("namespace") == pod["namespace"]
+                    and event.get("involvedObject") == f"Pod/{pod['name']}"
+                ]
+                probe_event = next((
+                    event for event in reversed(pod_events)
+                    if "readiness probe failed" in event.get("message", "").casefold()
+                ), None)
+                evidence.append(
+                    f"{pod['namespace']}/{pod['name']} is in phase {pod.get('phase', 'unknown')} "
+                    f"with Ready condition {condition.get('status', 'False')}"
+                    + (f" ({condition.get('reason')}: {condition.get('message')})" if condition.get("reason") or condition.get("message") else ".")
+                )
+                if probe_event:
+                    hypotheses.append(
+                        "Вероятная причина — Pod не проходит readiness probe; Kubernetes сообщает: "
+                        + probe_event.get("message", "Warning Event указывает на отказ readiness probe.")
+                    )
+                    recommendations.append("Сверьте параметры readiness probe с портом и путём, которые обслуживает контейнер.")
+                else:
+                    hypotheses.append("Pod не готов принимать трафик; причина не подтверждена полученными данными.")
+                    recommendations.append("Проверьте относящиеся к Pod Events и конфигурацию readiness probe.")
+            elif pod.get("ready") is True:
+                evidence.append(f"{pod['namespace']}/{pod['name']} is Running and Ready.")
             else:
                 evidence.append(f"{pod['namespace']}/{pod['name']} is in phase {pod.get('phase', 'unknown')}.")
-                hypotheses.append("Состояние Pod ненормальное, но собранных данных недостаточно для точного объяснения.")
+                if pod.get("phase") in {"Pending", "Failed", "Unknown"}:
+                    hypotheses.append("Состояние Pod ненормальное, но собранных данных недостаточно для точного объяснения.")
 
         for event in events:
             if pods and not any(
@@ -416,8 +461,8 @@ class OllamaInvestigationModel:
     ) -> dict[str, Any] | None:
         tool_descriptions = {
             "list_namespaces": "List Kubernetes namespaces.",
-            "list_pods": "List Pods and their phases, container states, and restart counts.",
-            "get_pod": "Read detailed Pod information, image names, and container statuses.",
+            "list_pods": "List Pods, phases, Ready condition, container states, and restart counts.",
+            "get_pod": "Read detailed Pod information, Ready condition, image names, and container statuses.",
             "list_events": "Read Kubernetes Events, optionally filtered by namespace and Pod name.",
             "list_deployments": "Read Deployment replica and availability status.",
             "get_pod_logs": "Read a container's logs, optionally from its previous instance.",
@@ -441,6 +486,7 @@ class OllamaInvestigationModel:
                 "проверяй только при наличии прямой связи по владельцу или событиям. Общий namespace не доказывает связь. "
                 "`get_pod` и `get_pod_logs` требуют точное имя Pod из `list_pods`; имя Deployment нельзя считать именем Pod. "
                 "Если точное имя неизвестно, сначала вызови `list_pods` с нужным namespace. "
+                "Если расследуется Deployment, сопоставь его счётчики реплик со всеми его Pod и их Ready condition; проверь Events неготовых Pod. "
                 "Если данных достаточно для заключения, не вызывай инструмент. Не выдумывай состояние кластера."
             )},
             {"role": "user", "content": (
@@ -452,6 +498,48 @@ class OllamaInvestigationModel:
         response = self._chat(messages, tools=tools, num_predict=128)
         calls = (response.get("message") or {}).get("tool_calls") or []
         if not calls:
+            deployment_reads = [
+                item for item in observations
+                if item.get("tool") == "list_deployments"
+            ]
+            for item in deployment_reads:
+                namespace = (item.get("arguments") or {}).get("namespace")
+                pods_checked = any(
+                    observation.get("tool") == "list_pods"
+                    and (
+                        (observation.get("arguments") or {}).get("namespace") is None
+                        or (observation.get("arguments") or {}).get("namespace") == namespace
+                    )
+                    for observation in observations
+                )
+                if not pods_checked:
+                    return {
+                        "name": "list_pods",
+                        "arguments": {"namespace": namespace} if namespace else {},
+                    }
+            pod_lists = [
+                item for item in observations
+                if item.get("tool") == "list_pods"
+                and isinstance(item.get("result"), dict)
+                and not item["result"].get("error")
+            ]
+            for item in pod_lists:
+                for pod in item["result"].get("items", []):
+                    if pod.get("ready") is not False:
+                        continue
+                    namespace = pod.get("namespace")
+                    name = pod.get("name")
+                    events_checked = any(
+                        observation.get("tool") == "list_events"
+                        and (observation.get("arguments") or {}).get("namespace") == namespace
+                        and (observation.get("arguments") or {}).get("involved_object") == name
+                        for observation in observations
+                    )
+                    if not events_checked:
+                        return {
+                            "name": "list_events",
+                            "arguments": {"namespace": namespace, "involved_object": name},
+                        }
             return None
         function = calls[0].get("function") or {}
         name = function.get("name")

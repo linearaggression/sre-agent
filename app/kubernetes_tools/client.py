@@ -26,9 +26,27 @@ def _container_status(status: Any) -> dict[str, Any]:
         }
     return {
         "name": status.name,
+        "ready": status.ready,
         "restartCount": status.restart_count,
         "state": state,
         "lastTermination": last_termination,
+    }
+
+
+def _readiness(pod_status: Any) -> dict[str, Any]:
+    condition = next(
+        (item for item in (pod_status.conditions or []) if item.type == "Ready"),
+        None,
+    )
+    if condition is None:
+        return {"ready": None, "readinessCondition": None}
+    return {
+        "ready": condition.status == "True",
+        "readinessCondition": {
+            "status": condition.status,
+            "reason": condition.reason,
+            "message": condition.message,
+        },
     }
 
 
@@ -69,6 +87,7 @@ class KubernetesTools:
                 "namespace": pod.metadata.namespace,
                 "name": pod.metadata.name,
                 "phase": status.phase,
+                **_readiness(status),
                 "containerStatuses": [_container_status(s) for s in (status.container_statuses or [])],
                 "initContainerStatuses": [_container_status(s) for s in (status.init_container_statuses or [])],
             })
@@ -81,6 +100,7 @@ class KubernetesTools:
             "namespace": namespace,
             "name": name,
             "phase": pod.status.phase,
+            **_readiness(pod.status),
             "node": pod.spec.node_name,
             "containers": [{"name": c.name, "image": c.image} for c in pod.spec.containers],
             "containerStatuses": [_container_status(s) for s in (pod.status.container_statuses or [])],
@@ -113,6 +133,8 @@ class KubernetesTools:
             "replicas": item.spec.replicas,
             "readyReplicas": item.status.ready_replicas or 0,
             "availableReplicas": item.status.available_replicas or 0,
+            "updatedReplicas": item.status.updated_replicas or 0,
+            "unavailableReplicas": item.status.unavailable_replicas or 0,
         } for item in result.items]}
 
     def get_pod_logs(self, namespace: str, name: str, container: str, previous: bool = False) -> dict[str, Any]:

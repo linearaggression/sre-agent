@@ -25,7 +25,7 @@ kubectl config current-context
 kubectl get pods -n sre-agent-demo
 ```
 
-Ручные QA-кейсы, промпты и критерии: [`cases/README.md`](cases/README.md). Манифесты кластера: `k8s/incidents/`.
+Ручные QA-кейсы, промпты, уровни сложности и порядок применения fixtures: [`cases/README.md`](cases/README.md). Манифесты кластера: `k8s/incidents/`.
 
 ## Модель и приложение
 

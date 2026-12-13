@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: init-failure-demo
+  namespace: sre-agent-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: init-failure-demo
+  template:
+    metadata:
+      labels:
+        app: init-failure-demo
+    spec:
+      initContainers:
+        - name: prepare
+          image: busybox:1.36
+          command: ["/bin/sh", "-c", "echo simulated migration failure; exit 2"]
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["/bin/sh", "-c", "sleep 3600"]
