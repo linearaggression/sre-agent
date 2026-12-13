@@ -1,17 +1,14 @@
 # Kubernetes SRE Agent MVP
 
-Локальный read-only помощник для расследования проблем в Kubernetes. По умолчанию локальная модель через Ollama выбирает разрешённые Kubernetes-инструменты, анализирует ответы и формирует отчёт. Для работы без LLM доступна заглушка `MODEL_BACKEND=mock`.
+Read-only помощник для расследования Kubernetes-инцидентов. Можно выбрать локальную Ollama или API Cloud.ru; обе модели выбирают разрешённые инструменты и формируют отчёт. `MODEL_BACKEND=mock` включает заглушку. Интерфейс — чат с пузырями, статусами и временем шагов. Enter отправляет сообщение, Shift+Enter создаёт новую строку; история не сохраняется.
 
 ## Требования
 
-- Windows, Python 3.11+.
-- Docker Desktop и Kind для локального тестового кластера.
-- Установленный и запущенный Ollama desktop.
-- Доступный текущий kubeconfig, указывающий на нужный Kubernetes-кластер.
+Windows, Python 3.11+, Docker Desktop, Kind и kubeconfig нужного кластера. Для локального режима нужен Ollama Desktop и модель `hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M`; для Cloud.ru — API-ключ с разрешением на выбранную модель. Команды запускайте в PowerShell на Windows-хосте, не в контейнере Kind.
 
-Команды `kubectl` и приложение запускайте в PowerShell на Windows-хосте. В контейнер Kind входить не нужно.
+Модель занимает около 3.4 GB. На CPU генерация медленная: выбор инструмента занимает десятки секунд, а полный отчёт — несколько минут.
 
-## Подготовить кластер
+## Кластер
 
 Если Kind-кластер ещё не создан:
 
@@ -23,29 +20,25 @@ kubectl apply -f k8s/incidents/imagepull.yaml
 kubectl get pods -n sre-agent-demo -w
 ```
 
-Дождитесь, пока Pod перейдут в `CrashLoopBackOff` и `ImagePullBackOff`. Проверить текущий контекст и Pod можно на хосте:
+Проверка контекста и Pod:
 
 ```powershell
 kubectl config current-context
 kubectl get pods -n sre-agent-demo
 ```
 
-Манифест CrashLoop намеренно печатает `simulated startup failure` и завершает процесс с кодом `1`. Манифест ImagePull использует фиктивный registry `registry.invalid`; Event должен показать ошибку DNS.
+CrashLoop-манифест печатает `simulated startup failure` и завершает процесс с кодом `1`. ImagePull-манифест использует `registry.invalid`; Event должен показать DNS-ошибку.
 
-## Подготовить Ollama
+## Модель и приложение
 
-Запустите приложение Ollama из меню Windows и оставьте его работающим. Однократно загрузите модель из PowerShell:
+Для локального режима запустите Ollama Desktop и однократно загрузите модель:
 
 ```powershell
 ollama pull hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M
 ollama show hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M
 ```
 
-В `ollama show` должна присутствовать capability `tools`. Модель занимает около 3.4 GB на диске вместе с дополнительными слоями. На ноутбуке с 16 GB RAM и без GPU ответы идут медленно: отдельное решение о tool call может занимать десятки секунд, а полный отчёт — несколько минут.
-
-## Запустить приложение
-
-Откройте PowerShell в папке проекта:
+В `ollama show` должна быть capability `tools`. Запустите приложение:
 
 ```powershell
 cd C:\projects\sre_agent
@@ -55,43 +48,46 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
-Откройте http://127.0.0.1:8000. Ollama должна оставаться запущенной. Приложение использует текущий kubeconfig и модель `hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M`.
+Создайте настройки в корневом файле `.env` (`C:\projects\sre_agent\.env`). Он исключён из Git. Откройте http://127.0.0.1:8000. По умолчанию без `.env` используются текущий kubeconfig, Ollama и `hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M`. Выбор провайдера применяется после перезапуска.
 
-Для изменения настроек задайте переменные среды перед запуском:
+Для локальной Ollama добавьте в `.env`:
 
-```powershell
-$env:OLLAMA_MODEL = "hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M"
-$env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-$env:OLLAMA_NUM_CTX = "4096"
-$env:OLLAMA_TIMEOUT_SECONDS = "300"
+```dotenv
+MODEL_BACKEND=ollama
+OLLAMA_MODEL=hf.co/ggml-org/Qwen3.5-4B-GGUF:Q4_K_M
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_NUM_CTX=4096
+OLLAMA_TIMEOUT_SECONDS=300
 ```
 
-`MODEL_BACKEND` по умолчанию равен `ollama`. Чтобы запустить детерминированную заглушку, установите `$env:MODEL_BACKEND = "mock"` в том же PowerShell перед запуском Uvicorn. Для in-cluster конфигурации клиента установите `$env:KUBERNETES_MODE = "cluster"`; обычный локальный запуск использует kubeconfig.
+Для Cloud.ru укажите в `.env` провайдера, ключ и модель:
 
-## Проверить расследования
+```dotenv
+MODEL_BACKEND=cloudru
+CLOUDRU_API_KEY=<ваш API-ключ>
+CLOUDRU_MODEL=GigaChat/GigaChat-4-708B-A41
+CLOUDRU_BASE_URL=https://foundation-models.api.cloud.ru/v1
+CLOUDRU_TIMEOUT_SECONDS=300
+CLOUDRU_REPORT_MAX_TOKENS=2048
+```
 
-В интерфейсе запускайте сценарии по отдельности, например:
+После настройки запустите приложение через `python -m uvicorn app.main:app --reload --env-file .env`. Не отправляйте API-ключ в чат и не добавляйте `.env` в Git. Cloud.ru получает запросы модели и переданные ей наблюдения Kubernetes; сами read-only инструменты выполняются локально. Для Ollama установите `MODEL_BACKEND=ollama`, для заглушки — `mock`. Для in-cluster Kubernetes задайте `KUBERNETES_MODE=cluster`.
 
-- `Pod crash-demo в namespace sre-agent-demo постоянно перезапускается`
-- `Pod imagepull-demo в namespace sre-agent-demo не может скачать образ`
+## Проверка и устройство
 
-Смотрите ход расследования: важны фактические tool calls, namespace и точное имя Pod. В заключении сверяйте факты с Kubernetes Events, статусами и логами; гипотезы должны быть явно отделены и обоснованы наблюдениями.
+Запускайте расследования по одному:
 
-Если Python-код меняется во время расследования, `uvicorn --reload` может перезапустить backend и прервать текущий поток. Дождитесь итогового отчёта, прежде чем сохранять изменения в backend.
+- `Почему перезапускается crash-demo в sre-agent-demo?`
+- `Почему Pod imagepull-demo не может запустить контейнер?`
 
-## Устройство
+Сверяйте реальные вызовы инструментов, namespace и точное имя Pod. Проверяйте, что вывод отделяет факты от гипотез и опирается на Events, статусы и логи. Не считайте отсутствие ошибки в отчёте доказательством того, что fallback не использовался.
 
-- `app/main.py` — FastAPI и SSE endpoint.
-- `app/agent/engine.py` — ограниченный цикл расследования и fallback-отчёт.
-- `app/agent/model.py` — Ollama adapter, JSON Schema отчёта и заглушка.
-- `app/kubernetes_tools/client.py` — allowlist read-only запросов Kubernetes API.
-- `app/static/` — простой веб-интерфейс.
-- `k8s/incidents/` — искусственные CrashLoopBackOff и ImagePullBackOff.
+Если менять Python во время расследования, `uvicorn --reload` может прервать SSE. Сначала дождитесь итогового отчёта.
 
-## Границы MVP
+- `app/main.py` — FastAPI и SSE; `app/agent/engine.py` — цикл расследования и fallback.
+- `app/agent/model.py` — адаптеры Ollama, Cloud.ru и заглушка; `app/kubernetes_tools/client.py` — allowlist read-only запросов.
+- `app/static/` — интерфейс; `k8s/incidents/` — искусственные сценарии.
 
-- Инструменты агента выполняют только чтение Kubernetes API.
-- Не реализованы Prometheus, Loki, Alertmanager, MCP, RAG, multi-agent, автоматическое исправление, авторизация и распределённая инфраструктура.
-- Приложение не создаёт собственный RBAC; доступ определяется правами текущего kubeconfig. Логи показываются в UI, поэтому не отправляйте чувствительные данные.
+В MVP нет Prometheus, Loki, Alertmanager, MCP, RAG, multi-agent, автоматических исправлений, авторизации и распределённой инфраструктуры. Доступ определяется правами kubeconfig; логи отображаются в UI, поэтому не отправляйте чувствительные данные.
 
-Для удаления тестовых ресурсов выполните `kubectl delete namespace sre-agent-demo`; для удаления Kind-кластера — `kind delete cluster --name sre-agent`.
+Удалить тестовые ресурсы: `kubectl delete namespace sre-agent-demo`. Удалить Kind-кластер: `kind delete cluster --name sre-agent`.

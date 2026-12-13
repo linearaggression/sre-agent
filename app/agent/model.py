@@ -447,7 +447,7 @@ class OllamaInvestigationModel:
         if isinstance(arguments, str):
             arguments = json.loads(arguments)
         if not isinstance(arguments, dict):
-            raise ValueError("Ollama вернул аргументы инструмента в неверном формате.")
+            raise ValueError("Модель вернула аргументы инструмента в неверном формате.")
         if name in {"get_pod", "get_pod_logs"}:
             requested_name = str(arguments.get("name") or "")
             namespace = arguments.get("namespace")
@@ -513,6 +513,8 @@ class OllamaInvestigationModel:
         ]
         response = self._chat(messages, json_format=self.REPORT_SCHEMA, num_predict=512)
         content = (response.get("message") or {}).get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Модель вернула пустое заключение.")
         report = json.loads(content)
         if not isinstance(report, dict):
             raise ValueError("Модель вернула заключение не в виде JSON-объекта.")
@@ -523,6 +525,74 @@ class OllamaInvestigationModel:
         return cleaned
 
 
+class CloudRuInvestigationModel(OllamaInvestigationModel):
+    def __init__(self) -> None:
+        self.base_url = os.getenv(
+            "CLOUDRU_BASE_URL", "https://foundation-models.api.cloud.ru/v1"
+        ).rstrip("/")
+        self.model = os.getenv("CLOUDRU_MODEL", "GigaChat/GigaChat-4-708B-A41")
+        self.api_key = os.getenv("CLOUDRU_API_KEY", "").strip()
+        self.timeout = int(os.getenv("CLOUDRU_TIMEOUT_SECONDS", "300"))
+        self.report_max_tokens = int(os.getenv("CLOUDRU_REPORT_MAX_TOKENS", "2048"))
+
+    def _chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+              json_format: bool | dict[str, Any] = False, num_predict: int = 512) -> dict[str, Any]:
+        if not self.api_key:
+            raise RuntimeError("Для Cloud.ru задайте переменную окружения CLOUDRU_API_KEY.")
+
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "max_completion_tokens": num_predict,
+            "temperature": 0.1,
+            "chat_template_kwargs": {"reasoning": False},
+        }
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+            body["parallel_tool_calls"] = False
+        if json_format:
+            body["max_completion_tokens"] = max(num_predict, self.report_max_tokens)
+            body["response_format"] = (
+                {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "kubernetes_investigation_report",
+                        "strict": True,
+                        "schema": json_format,
+                    },
+                }
+                if isinstance(json_format, dict)
+                else {"type": "json_object"}
+            )
+
+        request = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace").strip()[:1000]
+            suffix = f": {detail}" if detail else ""
+            raise RuntimeError(f"Cloud.ru API вернул HTTP {exc.code}{suffix}") from exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Не удалось обратиться к Cloud.ru API ({self.base_url}): {exc}") from exc
+
+        try:
+            message = payload["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError("Cloud.ru API вернул ответ без choices[0].message.") from exc
+        return {"message": message}
+
+
 def create_model() -> InvestigationModel:
     """Construct the configured model backend; Ollama is local and is the default."""
     backend = os.getenv("MODEL_BACKEND", "ollama").lower()
@@ -530,4 +600,6 @@ def create_model() -> InvestigationModel:
         return MockInvestigationModel()
     if backend == "ollama":
         return OllamaInvestigationModel()
-    raise ValueError(f"Unsupported MODEL_BACKEND={backend!r}; choose 'ollama' or 'mock'.")
+    if backend == "cloudru":
+        return CloudRuInvestigationModel()
+    raise ValueError(f"Unsupported MODEL_BACKEND={backend!r}; choose 'ollama', 'cloudru' or 'mock'.")

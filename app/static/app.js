@@ -240,7 +240,12 @@ form.addEventListener('submit', async (event) => {
 });
 
 fetch('/api/health').then((response) => response.json()).then((data) => {
-  document.querySelector('#model-badge').textContent = data.model === 'mock' ? 'Заглушка' : data.model === 'ollama' ? 'Локальная модель · Ollama' : data.model;
+  const modelLabels = {
+    mock: 'Заглушка',
+    ollama: 'Локальная модель · Ollama',
+    cloudru: 'Облачная модель · Cloud.ru',
+  };
+  document.querySelector('#model-badge').textContent = modelLabels[data.model] || data.model;
   document.querySelector('#cluster-mode').textContent = data.kubernetes_mode === 'cluster' ? 'Внутри кластера' : 'Текущий kubeconfig';
 }).catch(() => {
   document.querySelector('#model-badge').textContent = 'Модель недоступна';
