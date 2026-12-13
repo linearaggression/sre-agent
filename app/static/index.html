@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kubernetes SRE Agent</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="eyebrow">LOCAL CLUSTER INVESTIGATION</div>
+      <h1>Kubernetes SRE Agent</h1>
+      <p>Опишите симптом. Агент соберёт данные из кластера и покажет подтверждённые факты отдельно от гипотез.</p>
+    </header>
+    <form id="investigation-form">
+      <label for="problem">Что произошло?</label>
+      <textarea id="problem" name="problem" minlength="3" maxlength="4000" required placeholder="Например: checkout-api не запускается после деплоя"></textarea>
+      <div class="form-row"><span id="model-badge">Модель: подключение…</span><button id="run" type="submit">Начать расследование <span aria-hidden="true">→</span></button></div>
+    </form>
+    <section id="progress-section" class="panel hidden" aria-live="polite">
+      <div class="section-heading"><h2>Ход расследования</h2><span id="run-status" class="status">Ожидание</span></div>
+      <ol id="steps" class="steps"></ol>
+    </section>
+    <section id="result-section" class="panel hidden">
+      <h2>Заключение</h2>
+      <div id="result"></div>
+    </section>
+    <footer><span>Только чтение Kubernetes API</span><span id="cluster-mode">Подключение через kubeconfig</span></footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

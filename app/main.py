@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.agent.engine import InvestigationEngine, encode_sse
+from app.agent.model import create_model
+from app.kubernetes_tools.client import KubernetesTools
+
+app = FastAPI(title="Kubernetes Investigation Agent", version="0.1.0")
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+
+class InvestigationRequest(BaseModel):
+    problem: str = Field(min_length=3, max_length=4000)
+
+
+@app.get("/")
+async def index():
+    return FileResponse("app/static/index.html")
+
+
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "model": os.getenv("MODEL_BACKEND", "ollama"), "kubernetes_mode": os.getenv("KUBERNETES_MODE", "kubeconfig")}
+
+
+@app.post("/api/investigate")
+async def investigate(request: InvestigationRequest):
+    problem = request.problem.strip()
+    if not problem:
+        raise HTTPException(status_code=422, detail="Описание проблемы не должно быть пустым.")
+
+    async def stream():
+        engine = InvestigationEngine(KubernetesTools(), create_model())
+        async for event in engine.investigate(problem):
+            yield encode_sse(event)
+            await asyncio.sleep(0)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
