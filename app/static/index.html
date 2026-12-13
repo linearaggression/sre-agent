@@ -7,26 +7,33 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <main class="shell">
-    <header>
-      <div class="eyebrow">LOCAL CLUSTER INVESTIGATION</div>
-      <h1>Kubernetes SRE Agent</h1>
-      <p>Опишите симптом. Агент соберёт данные из кластера и покажет подтверждённые факты отдельно от гипотез.</p>
+  <main class="chat-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Kubernetes SRE Agent">
+        <span class="brand-mark" aria-hidden="true">⌘</span>
+        <span><strong>SRE Agent</strong><small id="model-badge">Подключение…</small></span>
+      </a>
+      <button id="new-chat" class="new-chat" type="button"><span aria-hidden="true">＋</span> Новое расследование</button>
     </header>
-    <form id="investigation-form">
-      <label for="problem">Что произошло?</label>
-      <textarea id="problem" name="problem" minlength="3" maxlength="4000" required placeholder="Например: checkout-api не запускается после деплоя"></textarea>
-      <div class="form-row"><span id="model-badge">Модель: подключение…</span><button id="run" type="submit">Начать расследование <span aria-hidden="true">→</span></button></div>
+
+    <section id="chat" class="chat" aria-live="polite" aria-label="Диалог расследования">
+      <div id="welcome" class="welcome">
+        <div class="welcome-icon" aria-hidden="true">⌁</div>
+        <h1>Что происходит в кластере?</h1>
+        <p>Опишите проблему — я изучу состояние Kubernetes и объясню, что удалось подтвердить.</p>
+      </div>
+    </section>
+
+    <form id="investigation-form" class="composer">
+      <label class="visually-hidden" for="problem">Опишите проблему</label>
+      <textarea id="problem" name="problem" rows="1" minlength="3" maxlength="4000" required placeholder="Опишите проблему в Kubernetes…"></textarea>
+      <div class="composer-footer">
+        <span><span class="read-only-dot"></span> Только чтение Kubernetes API</span>
+        <span id="cluster-mode">Текущий kubeconfig</span>
+        <button id="run" type="submit" aria-label="Отправить описание проблемы"><span aria-hidden="true">↑</span></button>
+      </div>
     </form>
-    <section id="progress-section" class="panel hidden" aria-live="polite">
-      <div class="section-heading"><h2>Ход расследования</h2><span id="run-status" class="status">Ожидание</span></div>
-      <ol id="steps" class="steps"></ol>
-    </section>
-    <section id="result-section" class="panel hidden">
-      <h2>Заключение</h2>
-      <div id="result"></div>
-    </section>
-    <footer><span>Только чтение Kubernetes API</span><span id="cluster-mode">Подключение через kubeconfig</span></footer>
+    <p class="hint">Enter — отправить · Shift+Enter — новая строка</p>
   </main>
   <script src="/static/app.js"></script>
 </body>
