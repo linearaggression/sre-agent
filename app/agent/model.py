@@ -593,13 +593,16 @@ class CloudRuInvestigationModel(OllamaInvestigationModel):
         return {"message": message}
 
 
-def create_model() -> InvestigationModel:
+def create_model(backend: str | None = None) -> InvestigationModel:
     """Construct the configured model backend; Ollama is local and is the default."""
-    backend = os.getenv("MODEL_BACKEND", "ollama").lower()
+    backend = (backend or os.getenv("MODEL_BACKEND", "ollama")).lower()
     if backend == "mock":
         return MockInvestigationModel()
     if backend == "ollama":
         return OllamaInvestigationModel()
     if backend == "cloudru":
-        return CloudRuInvestigationModel()
+        model = CloudRuInvestigationModel()
+        if not model.api_key:
+            raise RuntimeError("Для Cloud.ru задайте переменную окружения CLOUDRU_API_KEY.")
+        return model
     raise ValueError(f"Unsupported MODEL_BACKEND={backend!r}; choose 'ollama', 'cloudru' or 'mock'.")

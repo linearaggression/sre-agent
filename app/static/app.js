@@ -4,6 +4,24 @@ const input = document.querySelector('#problem');
 const chat = document.querySelector('#chat');
 const welcome = document.querySelector('#welcome');
 const newChatButton = document.querySelector('#new-chat');
+const modelSelect = document.querySelector('#model-select');
+let availableModels = { ollama: true, cloudru: false };
+
+function updateModelBadge() {
+  document.querySelector('#model-badge').textContent = modelSelect.value === 'cloudru'
+    ? 'Облачная модель · Cloud.ru'
+    : 'Локальная модель · Ollama';
+}
+
+function syncModelOptions() {
+  modelSelect.querySelector('option[value="cloudru"]').disabled = !availableModels.cloudru;
+  modelSelect.disabled = runButton.disabled;
+}
+
+modelSelect.addEventListener('change', () => {
+  localStorage.setItem('sre-agent-model', modelSelect.value);
+  updateModelBadge();
+});
 
 const toolTitles = {
   list_namespaces: 'Проверяю пространства имён',
@@ -167,6 +185,7 @@ form.addEventListener('submit', async (event) => {
   input.value = '';
   input.disabled = true;
   runButton.disabled = true;
+  syncModelOptions();
   scrollToBottom();
   let currentStep = null;
 
@@ -174,7 +193,7 @@ form.addEventListener('submit', async (event) => {
     const response = await fetch('/api/investigate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ problem }),
+      body: JSON.stringify({ problem, backend: modelSelect.value }),
     });
     if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
     const reader = response.body.getReader();
@@ -235,17 +254,18 @@ form.addEventListener('submit', async (event) => {
   } finally {
     input.disabled = false;
     runButton.disabled = false;
+    syncModelOptions();
     input.focus();
   }
 });
 
 fetch('/api/health').then((response) => response.json()).then((data) => {
-  const modelLabels = {
-    mock: 'Заглушка',
-    ollama: 'Локальная модель · Ollama',
-    cloudru: 'Облачная модель · Cloud.ru',
-  };
-  document.querySelector('#model-badge').textContent = modelLabels[data.model] || data.model;
+  availableModels = data.available_models || availableModels;
+  const savedModel = localStorage.getItem('sre-agent-model');
+  const preferredModel = savedModel || data.model;
+  modelSelect.value = availableModels[preferredModel] ? preferredModel : 'ollama';
+  syncModelOptions();
+  updateModelBadge();
   document.querySelector('#cluster-mode').textContent = data.kubernetes_mode === 'cluster' ? 'Внутри кластера' : 'Текущий kubeconfig';
 }).catch(() => {
   document.querySelector('#model-badge').textContent = 'Модель недоступна';

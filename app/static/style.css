@@ -25,6 +25,8 @@ button, textarea { font: inherit; }
 .brand strong, .brand small { display: block; }
 .brand strong { font-size: 14px; letter-spacing: -.01em; }
 .brand small { margin-top: 3px; color: var(--muted); font-size: 11px; }
+.model-picker select { max-width: 190px; padding: 9px 28px 9px 10px; border: 1px solid #303a45; border-radius: 9px; background: #161d25; color: #d3dbe4; font: inherit; font-size: 12px; cursor: pointer; }
+.model-picker select:disabled { opacity: .6; cursor: wait; }
 .new-chat { padding: 9px 12px; color: #d3dbe4; background: #161d25; border: 1px solid #303a45; border-radius: 9px; cursor: pointer; font-size: 12px; transition: background .15s, border-color .15s; }
 .new-chat:hover { background: #202a34; border-color: #455260; }
 .new-chat span { margin-right: 4px; color: var(--green); font-size: 17px; vertical-align: -1px; }
@@ -79,8 +81,9 @@ button, textarea { font: inherit; }
 @keyframes appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 560px) {
   .chat-shell { width: min(100% - 22px, 850px); }
-  .topbar { height: 66px; flex-basis: 66px; }
+  .topbar { height: auto; min-height: 66px; flex-basis: auto; flex-wrap: wrap; padding: 8px 0; gap: 8px; }
   .new-chat { padding: 8px 9px; font-size: 11px; }
+  .model-picker select { max-width: 140px; padding: 8px 20px 8px 7px; font-size: 10px; }
   .chat { padding-top: 24px; }
   .message { gap: 8px; }
   .avatar { flex-basis: 30px; width: 30px; height: 30px; }
