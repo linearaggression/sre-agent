@@ -68,7 +68,21 @@ CLOUDRU_TIMEOUT_SECONDS=300
 CLOUDRU_REPORT_MAX_TOKENS=2048
 ```
 
-После настройки запустите приложение из корня проекта через `python -m uvicorn app.main:app --reload --env-file .env` и откройте http://127.0.0.1:8000. Не отправляйте ключ в чат. Cloud.ru получает запросы модели и переданные наблюдения Kubernetes, а read-only инструменты выполняются локально. Заглушка включается через `MODEL_BACKEND=mock`; для in-cluster режима задайте `KUBERNETES_MODE=cluster`.
+## Prometheus и Loki
+
+Интеграции необязательны. Если сервисы доступны приложению, задайте их URL в `.env`; сами запросы выполняются локально, только через read-only HTTP API. Если переменная источника не задана, его инструменты не передаются модели. Для защищённых endpoint можно задать bearer-токены; токены не возвращаются health API.
+
+```dotenv
+PROMETHEUS_URL=http://127.0.0.1:9090
+PROMETHEUS_BEARER_TOKEN=
+LOKI_URL=http://127.0.0.1:3100
+LOKI_BEARER_TOKEN=
+OBSERVABILITY_TIMEOUT_SECONDS=10
+```
+
+Prometheus использует range query PromQL, Loki — range query LogQL. Запросы ограничены интервалом до 60 минут; результаты и таймаут ограничены, изменения и запись в источники не выполняются. Облачная модель получает выбранные наблюдения из этих источников так же, как получает данные Kubernetes.
+
+После настройки запустите приложение из корня проекта через `python -m uvicorn app.main:app --reload --env-file .env` и откройте http://127.0.0.1:8000. Не отправляйте ключ в чат. Cloud.ru получает запросы модели и выбранные наблюдения из настроенных источников; read-only инструменты выполняются локально. Заглушка включается через `MODEL_BACKEND=mock`; для in-cluster режима задайте `KUBERNETES_MODE=cluster`.
 
 ## Проверка и устройство
 
@@ -79,9 +93,9 @@ CLOUDRU_REPORT_MAX_TOKENS=2048
 Если менять Python во время расследования, `uvicorn --reload` может прервать SSE. Сначала дождитесь итогового отчёта.
 
 - `app/main.py` — FastAPI и SSE; `app/agent/engine.py` — цикл расследования и fallback.
-- `app/agent/model.py` — адаптеры Ollama, Cloud.ru и заглушка; `app/kubernetes_tools/client.py` — allowlist read-only запросов.
+- `app/agent/model.py` — адаптеры моделей и схемы инструментов; `app/kubernetes_tools/client.py` и `app/observability/tools.py` — read-only запросы к источникам.
 - `app/static/` — интерфейс; `cases/` — ручные QA-кейсы; `k8s/incidents/` — тестовые Kubernetes-манифесты.
 
-В MVP нет Prometheus, Loki, Alertmanager, MCP, RAG, multi-agent, автоматических исправлений, авторизации и распределённой инфраструктуры. Доступ определяется правами kubeconfig; логи отображаются в UI, поэтому не отправляйте чувствительные данные.
+Prometheus и Loki поддерживаются как необязательные read-only источники. Alertmanager, MCP, RAG, multi-agent, автоматические исправления, сложная авторизация и распределённая инфраструктура не входят в MVP. Доступ Kubernetes определяется правами kubeconfig; логи и выбранные наблюдения отображаются или передаются модели, поэтому не подключайте источники с данными, которые нельзя показывать в UI или отправлять выбранному провайдеру модели.
 
 Удалить тестовые ресурсы: `kubectl delete namespace sre-agent-demo`. Удалить Kind-кластер: `kind delete cluster --name sre-agent`.

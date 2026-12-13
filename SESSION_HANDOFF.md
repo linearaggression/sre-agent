@@ -11,12 +11,16 @@
 ## Состояние реализации
 
 - Один ReAct-цикл, максимум 12 шагов; только read-only инструменты `list_namespaces`, `list_pods`, `get_pod`, `list_events`, `list_deployments`, `get_pod_logs`. Для Pod нужен точный динамический ресурс; `get_pod`/логи разрешают имя Deployment через список Pod. Фильтр оставляет целевой Pod и подтверждённо связанные ресурсы.
+- Добавлены необязательные read-only инструменты `query_prometheus` и `query_loki` (`app/observability/tools.py`). Они появляются в tool registry только при заданных `PROMETHEUS_URL`/`LOKI_URL`; используют PromQL/LogQL range API, максимум 60 минут, ограниченные series/log lines, ответ до 2 МБ и таймаут до 30 секунд. Необязательная Bearer-аутентификация: `PROMETHEUS_BEARER_TOKEN` и `LOKI_BEARER_TOKEN`. Приложение само сервисы не устанавливает и не запускает.
 - Ollama, Cloud.ru и Mock адаптеры находятся в `app/agent/model.py`. Cloud.ru использует OpenAI-совместимые tools и JSON Schema; для GigaChat задано `reasoning=false`, JSON-отчёту выделяется до 2048 токенов. `.env` загружается через `--env-file .env` (`python-dotenv` в зависимостях).
 - UI: чатовые пузыри, короткие статусы и таймеры, выбор Ollama/Cloud.ru, Enter отправляет, Shift+Enter — новая строка. Новый запуск очищает чат; история не сохраняется. Cloud.ru получает prompt и выбранные наблюдения Kubernetes (включая Events/логи), сами Kubernetes-запросы локальные.
 - `GET /api/health` отдаёт текущий default и boolean доступности провайдеров, не секрет. Cloud.ru без ключа отклоняется до начала SSE. Fallback отчёт формируется по собранным данным, если модель не вернула заключение. Ошибка чтения логов containerd отделяется от логов приложения.
+- Health API также показывает `available_sources` (только наличие URL, не доступность самого endpoint); UI показывает настроенные источники. Cloud.ru получает выбранные наблюдения из Prometheus/Loki так же, как из Kubernetes.
 - Ручные QA-описания и правила оформления: `cases/README.md`; сами кейсы — `cases/*.md`, fixtures — `k8s/incidents/`. Пайплайна нет; кейсы не встраивать в инструкции агента.
 
 ## Проверки и фактические результаты
+
+- Prometheus/Loki: приложение перезапущено, `/api/health` вернул `status=ok`, `available_sources.prometheus=false` и `available_sources.loki=false`. Сами сервисы не установлены/не запущены, поэтому запросы к реальным endpoint и пользовательские QA-кейсы ещё не проверены.
 
 - Ollama: исторически модель обнаружена с capability `tools`; adapter и синтетические проверки подтверждали выбор `list_pods`, разрешение точного Pod, фильтрацию наблюдений и структурированный отчёт. Ранее live CrashLoop через SSE реально вызвал `list_pods`, логи с `previous=true/false`, deployments и Events; найден exit code 1 и `simulated startup failure`.
 - Cloud.ru: API-ключ допускал модель, `/v1/models` вернул 200; adapter smoke и `/api/investigate` SSE smoke прошли. Полные сценарии надо оценивать по фактическим вызовам, не только по тексту отчёта.

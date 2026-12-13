@@ -30,6 +30,8 @@ const toolTitles = {
   list_events: 'Проверяю события Kubernetes',
   list_deployments: 'Проверяю Deployment',
   get_pod_logs: 'Читаю логи контейнера',
+  query_prometheus: 'Проверяю метрики Prometheus',
+  query_loki: 'Ищу логи в Loki',
 };
 
 function formatDuration(ms) {
@@ -266,7 +268,11 @@ fetch('/api/health').then((response) => response.json()).then((data) => {
   modelSelect.value = availableModels[preferredModel] ? preferredModel : 'ollama';
   syncModelOptions();
   updateModelBadge();
-  document.querySelector('#cluster-mode').textContent = data.kubernetes_mode === 'cluster' ? 'Внутри кластера' : 'Текущий kubeconfig';
+  const sources = data.available_sources || {};
+  const configuredSources = ['prometheus', 'loki'].filter((source) => sources[source]);
+  const sourceLabel = configuredSources.map((source) => source === 'prometheus' ? 'Prometheus' : 'Loki');
+  const clusterLabel = data.kubernetes_mode === 'cluster' ? 'Внутри кластера' : 'Текущий kubeconfig';
+  document.querySelector('#cluster-mode').textContent = [clusterLabel, ...sourceLabel].join(' · ');
 }).catch(() => {
   document.querySelector('#model-badge').textContent = 'Модель недоступна';
 });

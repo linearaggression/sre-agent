@@ -359,6 +359,16 @@ class OllamaInvestigationModel:
             "container": {"type": "string"},
             "previous": {"type": "boolean", "description": "Read the previous container instance logs"},
         }, "required": ["namespace", "name", "container"]},
+        "query_prometheus": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "PromQL query for relevant metrics"},
+            "range_minutes": {"type": "integer", "minimum": 1, "maximum": 60},
+            "step_seconds": {"type": "integer", "minimum": 5, "maximum": 300},
+        }, "required": ["query"]},
+        "query_loki": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "LogQL query for relevant logs"},
+            "range_minutes": {"type": "integer", "minimum": 1, "maximum": 60},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, "required": ["query"]},
     }
 
     def __init__(self) -> None:
@@ -411,6 +421,8 @@ class OllamaInvestigationModel:
             "list_events": "Read Kubernetes Events, optionally filtered by namespace and Pod name.",
             "list_deployments": "Read Deployment replica and availability status.",
             "get_pod_logs": "Read a container's logs, optionally from its previous instance.",
+            "query_prometheus": "Read Prometheus metrics with a PromQL range query over at most the last 60 minutes. Use labels observed in Kubernetes; limit the range and series.",
+            "query_loki": "Read Loki logs with a LogQL range query over at most the last 60 minutes. Filter by relevant Kubernetes labels and keep the result limit small.",
         }
         tools = [
             {"type": "function", "function": {
@@ -422,7 +434,7 @@ class OllamaInvestigationModel:
         ]
         messages = [
             {"role": "system", "content": (
-                "Ты локальный помощник Kubernetes SRE. Выбирай только необходимые инструменты из списка. "
+                "Ты помощник SRE для расследования Kubernetes. Выбирай только необходимые инструменты из списка. "
                 "Инструменты доступны только для чтения. За один ответ вызови не больше одного инструмента. "
                 "Используй результаты предыдущих запросов, не повторяй уже выполненные запросы с теми же аргументами. "
                 "Если описание называет конкретный ресурс, считай его основной целью расследования; другие ресурсы "
@@ -490,7 +502,7 @@ class OllamaInvestigationModel:
         observations = _scope_observations(problem, observations)
         messages = [
             {"role": "system", "content": (
-                "Составь короткое заключение по расследованию Kubernetes. Используй только переданные наблюдения. "
+                "Составь короткое заключение по расследованию Kubernetes. Используй только переданные наблюдения из Kubernetes, Prometheus и Loki. "
                 "Факты должны дословно опираться на результаты инструментов. Не добавляй ресурсы, симптомы или причины, "
                 "которых нет в наблюдениях. Гипотезы помечай как предположения и поясняй, какими фактами они поддержаны. "
                 "Если описание называет конкретный ресурс, заключение должно относиться к нему и доказанно связанным "
@@ -508,7 +520,7 @@ class OllamaInvestigationModel:
             )},
             {"role": "user", "content": (
                 f"Описание проблемы:\n{problem}\n\n" +
-                "Результаты read-only запросов к Kubernetes:\n" + self._observation_text(observations)
+                "Результаты read-only запросов к Kubernetes, Prometheus и Loki:\n" + self._observation_text(observations)
             )},
         ]
         response = self._chat(messages, json_format=self.REPORT_SCHEMA, num_predict=512)

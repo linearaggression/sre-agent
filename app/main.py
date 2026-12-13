@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.agent.engine import InvestigationEngine, encode_sse
 from app.agent.model import create_model
 from app.kubernetes_tools.client import KubernetesTools
+from app.observability.tools import ObservabilityTools
 
 app = FastAPI(title="Kubernetes Investigation Agent", version="0.1.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
@@ -30,6 +31,7 @@ async def index():
 
 @app.get("/api/health")
 async def health():
+    observability = ObservabilityTools()
     return {
         "status": "ok",
         "model": os.getenv("MODEL_BACKEND", "ollama"),
@@ -38,6 +40,7 @@ async def health():
             "cloudru": bool(os.getenv("CLOUDRU_API_KEY", "").strip()),
         },
         "kubernetes_mode": os.getenv("KUBERNETES_MODE", "kubeconfig"),
+        "available_sources": {"kubernetes": True, **observability.configured},
     }
 
 

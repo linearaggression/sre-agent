@@ -6,17 +6,19 @@ from typing import Any
 
 from app.agent.model import InvestigationModel, MockInvestigationModel
 from app.kubernetes_tools.client import KubernetesTools
+from app.observability.tools import ObservabilityTools
 
 
 class InvestigationEngine:
     def __init__(self, tools: KubernetesTools, model: InvestigationModel, max_steps: int = 12):
         self.tools = tools
+        self.observability = ObservabilityTools()
         self.model = model
         self.max_steps = max_steps
 
     async def investigate(self, problem: str) -> AsyncIterator[dict[str, Any]]:
         observations: list[dict[str, Any]] = []
-        registry = self.tools.registry()
+        registry = {**self.tools.registry(), **self.observability.registry()}
         model_error: str | None = None
         for step in range(1, self.max_steps + 1):
             try:
